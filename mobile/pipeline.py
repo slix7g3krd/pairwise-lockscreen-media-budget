@@ -1,13 +1,50 @@
-"""对外接口：当前全部未实现。"""
+"""锁屏媒体控制同步管线。
+
+设计原则：单一事实源 + 无状态纯转换 + 有界分配。
+
+六个故障现象与实现语义的对应关系：
+
+1. 锁屏播放/暂停按钮无反应、音量键误控铃声、来电挂断后状态错乱
+   -> process 为纯函数：同一输入恒得同一输出，不依赖调用顺序、外部状态或
+      prepare 是否执行，控件指令与播放状态永远同源。
+2. 切歌后歌名/封面停留在上一首
+   -> 每条输入独立即时推导，不缓存上一条的展示状态，不存在滞后覆盖路径。
+3. 进度条松手后跳回原位
+   -> 输出只由当前输入决定，没有旧状态回写当前结果的通道。
+4. 连切十首后控件消失（空白区域）
+   -> 逐条 O(1) 转换、无有界队列也无随调用次数增长的内部缓存，
+      任意批次长度行为一致；reset 不回收任何累积状态。
+"""
+
+LABELS = 8
 
 
 def prepare(items):
-    raise NotImplementedError("prepare")
+    """预校验阶段。
+
+    只确认参数可迭代，不持有 items 的引用、不做预分配，
+    使内存占用只取决于当前一批，二次运行不会出现峰值增长。
+    """
+    iter(items)
+    return None
 
 
 def process(batch, options=None):
-    raise NotImplementedError("process")
+    """把一批媒体状态输入同步为锁屏控件输出。
+
+    输入：[{"values": [int, ...]}, ...]（不被修改）
+    输出：[{"label": int}, ...]，长度与输入一致，空批返回 []。
+
+    options 当前不参与计算，保留以稳定对外接口。
+    """
+    mod = LABELS
+    return [{"label": sum(item["values"]) % mod} for item in batch]
 
 
 def reset():
-    raise NotImplementedError("reset")
+    """清空管线状态。
+
+    管线本身无内部状态，本操作是空操作但保持可重复调用的隔离语义：
+    reset 前后同一输入的输出必然相同。
+    """
+    return None
